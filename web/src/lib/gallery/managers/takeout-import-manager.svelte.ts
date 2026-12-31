@@ -2,6 +2,12 @@ import { describeImportError } from '#lib/gallery/import/import-error.ts';
 import { groupByAlbum, summarizeAlbums, type AlbumSummary } from '#lib/gallery/import/takeout-albums.ts';
 import { checksumLookalikes } from '#lib/gallery/import/takeout-lookalikes.ts';
 import type { ImportOptions } from '#lib/gallery/import/takeout-metadata.ts';
+import {
+  checkForDuplicates,
+  nextWindow,
+  prepareTakeoutItems,
+  type PreparedTakeoutItem,
+} from '#lib/gallery/import/takeout-prepare.ts';
 import type { TakeoutSelection, TakeoutSourceInput } from '#lib/gallery/import/takeout-sources.ts';
 import { indexTakeoutTgz, releaseTakeoutTgz } from '#lib/gallery/import/takeout-tgz.ts';
 import { TransferRate } from '#lib/gallery/import/transfer-rate.ts';
@@ -111,6 +117,8 @@ class TakeoutImportManager {
   #albumRequest?: symbol;
 
   #queue: TakeoutMediaItem[] = [];
+  /** The photos at the head of the queue that have been read already. Kept over a stop: a .tgz is only read forwards. */
+  #window: PreparedTakeoutItem[] = [];
   #assetIds = new Map<TakeoutMediaItem, string>();
   /** Uploaded by this import, but failed afterwards. A retry finds them on the server as duplicates. */
   #uploadedBefore = new Set<TakeoutMediaItem>();
@@ -344,9 +352,13 @@ class TakeoutImportManager {
     this.#remainingBytes = this.#queue.reduce((sum, { size }) => sum + size, 0);
     this.#save();
 
+    let isWindowStale = this.#window.length > 0;
+    /** Reading time per byte of the window, so that the speed shown includes it. */
+    let readMsPerByte = 0;
     while (this.#queue.length > 0) {
       if (this.isPaused) {
         await new Promise<void>((resolve) => (this.#resume = resolve));
+        isWindowStale = true;
       }
       if (this.#run !== run) {
         return;
@@ -355,20 +367,48 @@ class TakeoutImportManager {
         break;
       }
 
-      const item = this.#queue[0];
+      if (this.#window.length === 0) {
+        const startedAt = performance.now();
+        const window = await prepareTakeoutItems(nextWindow(this.#queue), (item) => {
+          if (this.#run !== run || this.isStopping) {
+            return false;
+          }
+          this.currentItem = item;
+          return true;
+        });
+        if (this.#run !== run) {
+          return;
+        }
+        this.#window = window;
+        isWindowStale = false;
+        const bytes = window.reduce((sum, { item }) => sum + item.size, 0);
+        readMsPerByte = bytes > 0 ? (performance.now() - startedAt) / bytes : 0;
+        // Pause and Stop may have come in the meantime.
+        continue;
+      }
+      if (isWindowStale) {
+        isWindowStale = false;
+        await checkForDuplicates(this.#window);
+        continue;
+      }
+
+      const prepared = this.#window[0];
+      const { item } = prepared;
       this.currentItem = item;
       const startedAt = performance.now();
-      const result = await uploadTakeoutItem(item, this.options, (loaded) => {
+      const onProgress = (loaded: number) => {
         if (this.#run === run) {
           this.#currentBytes = loaded;
         }
-      });
+      };
+      const result = await uploadTakeoutItem(item, this.options, onProgress, prepared);
       if (this.#run !== run) {
         return;
       }
 
       this.#queue.shift();
-      this.#rate.add(item.size, performance.now() - startedAt);
+      this.#window.shift();
+      this.#rate.add(item.size, performance.now() - startedAt + readMsPerByte * item.size);
       this.bytesPerSecond = this.#rate.bytesPerSecond;
       this.#remainingBytes -= item.size;
       this.#currentBytes = 0;
@@ -469,6 +509,7 @@ class TakeoutImportManager {
     this.#inputs.clear();
     this.#indexes.clear();
     this.#queue = [];
+    this.#window = [];
     this.#assetIds.clear();
     this.#uploadedBefore.clear();
     this.#rate = new TransferRate();

@@ -344,4 +344,30 @@ test.describe('importing', () => {
     expect(manager.processed).toBe(3);
     expect(api.createAlbum).toHaveBeenCalled();
   });
+
+  test('asks about many photos in one request', async ({ api }) => {
+    const files = Array.from({ length: 45 }, (_, index) => photo('Trip', `${index}.jpg`)).flat();
+    await begin(folder('Takeout', files));
+    await reached('done');
+    expect(manager.imported).toBe(45);
+    expect(api.checkBulkUpload).toHaveBeenCalled();
+    expect(api.checkBulkUpload.calls).toHaveLength(3);
+  });
+
+  test('asks again about photos that waited through a stop', async ({ api }) => {
+    const finish = holdUploads();
+    await begin();
+    await vi.waitFor(() => expect(upload).toHaveBeenCalledOnce());
+    manager.stop();
+    await finish({ assetId: 'a', status: 'imported' });
+    await reached('stopped');
+    expect(api.checkBulkUpload.calls).toHaveLength(1);
+
+    manager.continue();
+    await finish({ assetId: 'b', status: 'imported' });
+    await finish({ assetId: 'c', status: 'imported' });
+    await reached('done');
+    expect(api.checkBulkUpload.calls).toHaveLength(2);
+    expect(upload).toHaveBeenCalledTimes(3);
+  });
 });

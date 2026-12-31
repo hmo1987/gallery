@@ -6,17 +6,11 @@ import {
   uploadTag,
   type ImportOptions,
 } from '#lib/gallery/import/takeout-metadata.ts';
+import { prepareTakeoutItems, type PreparedTakeoutItem } from '#lib/gallery/import/takeout-prepare.ts';
 import { takeoutMetadataManager } from '#lib/gallery/managers/takeout-metadata-manager.svelte.ts';
 import { uploadRequest } from '#lib/utils.ts';
-import { hashFile } from '#lib/utils/file-uploader.ts';
 import type { TakeoutMediaItem } from '#lib/utils/google-takeout-parser.ts';
-import {
-  AssetMediaStatus,
-  AssetUploadAction,
-  checkBulkUpload,
-  getBaseUrl,
-  type AssetMediaResponseDto,
-} from '@immich/sdk';
+import { AssetMediaStatus, getBaseUrl, type AssetMediaResponseDto } from '@immich/sdk';
 
 export interface UploadResult {
   /** Also set on an error, when the photo was uploaded but its metadata was not saved. */
@@ -35,12 +29,18 @@ export async function uploadTakeoutItem(
   item: TakeoutMediaItem,
   options: ImportOptions,
   onProgress?: (loadedBytes: number) => void,
+  prepared?: PreparedTakeoutItem,
 ): Promise<UploadResult> {
-  let assetId = '';
-  let uploadKey = '';
-  let isTrashed = false;
+  const { file, checksum, duplicate, error } = prepared ?? (await prepareTakeoutItems([item]))[0];
+  if (!file) {
+    return { assetId: '', status: 'error', error };
+  }
+
+  let assetId = duplicate?.assetId ?? '';
+  const uploadKey = checksum ? pendingWorkKey('upload', checksum) : '';
+  const isTrashed = duplicate?.isTrashed === true;
   /** Names this upload on the server. Kept from an earlier attempt that got no answer, which may still have arrived. */
-  let uploadId: string | undefined;
+  let uploadId = uploadKey ? takeoutMetadataManager.getPending(uploadKey) : undefined;
 
   const finish = async (isDuplicate: boolean): Promise<UploadResult> => {
     const isRecovered = isDuplicate && uploadId !== undefined && (await isFromUpload(assetId, uploadId));
@@ -59,25 +59,6 @@ export async function uploadTakeoutItem(
     const fileCreatedAt = item.metadata?.dateTaken
       ? item.metadata.dateTaken.toISOString()
       : new Date(item.lastModified).toISOString();
-    const file = await item.getFile();
-
-    // The server turns duplicates away as well; asking first saves sending the file.
-    try {
-      const checksum = await hashFile(file);
-      uploadKey = pendingWorkKey('upload', checksum);
-      uploadId = takeoutMetadataManager.getPending(uploadKey);
-      const {
-        results: [checkResult],
-      } = await checkBulkUpload({
-        assetBulkUploadCheckDto: { assets: [{ id: item.name, checksum }] },
-      });
-      if (checkResult.action === AssetUploadAction.Reject && checkResult.assetId) {
-        assetId = checkResult.assetId;
-        isTrashed = checkResult.isTrashed === true;
-      }
-    } catch (error) {
-      console.error('Error checking duplicate', error);
-    }
     if (assetId) {
       return await finish(true);
     }

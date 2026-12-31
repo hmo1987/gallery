@@ -60,7 +60,7 @@ const duplicatePreflight = (api: Mock['api'], isTrashed?: boolean) =>
       json: {
         results: [
           {
-            id: 'IMG_001.jpg',
+            id: '0',
             assetId: 'existing-asset-1',
             action: AssetUploadAction.Reject,
             reason: AssetRejectReason.Duplicate,
@@ -130,7 +130,7 @@ test.describe('uploadTakeoutItem', () => {
     expect(hashFile).toHaveBeenCalledWith(file);
     expect(api.checkBulkUpload).toHaveBeenCalledWith({
       body: {
-        assets: [{ id: 'IMG_001.jpg', checksum: 'b2953b8e364061cea5600e64ec5049d63f08efbe' }],
+        assets: [{ id: '0', checksum: 'b2953b8e364061cea5600e64ec5049d63f08efbe' }],
       },
     });
     expect(result).toEqual({ assetId: 'existing-asset-1', status: 'duplicate' });

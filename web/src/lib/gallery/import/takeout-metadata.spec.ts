@@ -67,7 +67,7 @@ function duplicatePreflight(api: Mock['api'], assetId: string) {
   api.on({
     checkBulkUpload: () => ({
       json: {
-        results: [{ id: 'photo.jpg', assetId, action: AssetUploadAction.Reject, reason: AssetRejectReason.Duplicate }],
+        results: [{ id: '0', assetId, action: AssetUploadAction.Reject, reason: AssetRejectReason.Duplicate }],
       },
     }),
   });
