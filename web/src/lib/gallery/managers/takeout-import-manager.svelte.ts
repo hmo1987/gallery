@@ -27,7 +27,7 @@ import {
   type ScanResult,
   type TakeoutSourceIndex,
 } from '#lib/utils/google-takeout-scanner.ts';
-import { uploadTakeoutItem } from '#lib/utils/google-takeout-uploader.ts';
+import { uploadTakeoutItem, type UploadResult } from '#lib/utils/google-takeout-uploader.ts';
 import type { AlbumResponseDto } from '@immich/sdk';
 import { t } from 'svelte-i18n';
 import { SvelteMap, SvelteSet } from 'svelte/reactivity';
@@ -51,6 +51,9 @@ export interface TakeoutSource {
 
 /** Unfinished counts are written this often, not after every photo. */
 const SAVE_EVERY = 10;
+
+/** As many as the ordinary upload sends at once. A large photo has a window, and so the connection, to itself. */
+const UPLOADS_AT_ONCE = 2;
 
 const defaultOptions = (): ImportOptions => ({
   importFavorites: true,
@@ -103,6 +106,7 @@ class TakeoutImportManager {
   canStart = $derived(this.existingAlbumsStatus === 'ready' || this.selectedAlbums.size === 0);
 
   #remainingBytes = $state(0);
+  /** Sent so far of the photos being uploaded. */
   #currentBytes = $state(0);
   secondsLeft = $derived(
     this.phase === 'uploading' && this.bytesPerSecond
@@ -117,12 +121,13 @@ class TakeoutImportManager {
   #albumRequest?: symbol;
 
   #queue: TakeoutMediaItem[] = [];
-  /** The photos at the head of the queue that have been read already. Kept over a stop: a .tgz is only read forwards. */
+  /** The first photos of the queue that are not being uploaded and have been read already. Kept over a stop: a .tgz is only read forwards. */
   #window: PreparedTakeoutItem[] = [];
   #assetIds = new Map<TakeoutMediaItem, string>();
   /** Uploaded by this import, but failed afterwards. A retry finds them on the server as duplicates. */
   #uploadedBefore = new Set<TakeoutMediaItem>();
   #rate = new TransferRate();
+  #lastFinishedAt = 0;
   #resume?: () => void;
   /** Identifies the current run. A run that is no longer current stops touching the state. */
   #run?: symbol;
@@ -335,7 +340,7 @@ class TakeoutImportManager {
     this.#resume?.();
   }
 
-  /** Stop once the photo being uploaded is through. */
+  /** Stop once the photos being uploaded are through. */
   stop() {
     if (this.phase === 'uploading') {
       this.isStopping = true;
@@ -353,12 +358,12 @@ class TakeoutImportManager {
     this.#save();
 
     let isWindowStale = this.#window.length > 0;
-    /** Reading time per byte of the window, so that the speed shown includes it. */
-    let readMsPerByte = 0;
+    this.#lastFinishedAt = performance.now();
     while (this.#queue.length > 0) {
       if (this.isPaused) {
         await new Promise<void>((resolve) => (this.#resume = resolve));
         isWindowStale = true;
+        this.#lastFinishedAt = performance.now();
       }
       if (this.#run !== run) {
         return;
@@ -368,7 +373,6 @@ class TakeoutImportManager {
       }
 
       if (this.#window.length === 0) {
-        const startedAt = performance.now();
         const window = await prepareTakeoutItems(nextWindow(this.#queue), (item) => {
           if (this.#run !== run || this.isStopping) {
             return false;
@@ -381,8 +385,6 @@ class TakeoutImportManager {
         }
         this.#window = window;
         isWindowStale = false;
-        const bytes = window.reduce((sum, { item }) => sum + item.size, 0);
-        readMsPerByte = bytes > 0 ? (performance.now() - startedAt) / bytes : 0;
         // Pause and Stop may have come in the meantime.
         continue;
       }
@@ -392,44 +394,9 @@ class TakeoutImportManager {
         continue;
       }
 
-      const prepared = this.#window[0];
-      const { item } = prepared;
-      this.currentItem = item;
-      const startedAt = performance.now();
-      const onProgress = (loaded: number) => {
-        if (this.#run === run) {
-          this.#currentBytes = loaded;
-        }
-      };
-      const result = await uploadTakeoutItem(item, this.options, onProgress, prepared);
+      await Promise.all(Array.from({ length: UPLOADS_AT_ONCE }, () => this.#uploadFromWindow(run)));
       if (this.#run !== run) {
         return;
-      }
-
-      this.#queue.shift();
-      this.#window.shift();
-      this.#rate.add(item.size, performance.now() - startedAt + readMsPerByte * item.size);
-      this.bytesPerSecond = this.#rate.bytesPerSecond;
-      this.#remainingBytes -= item.size;
-      this.#currentBytes = 0;
-
-      if (result.status === 'error') {
-        if (result.assetId) {
-          this.#uploadedBefore.add(item);
-        }
-        this.failures.set(item, describeImportError(get(t), result.error));
-      } else {
-        this.#assetIds.set(item, result.assetId);
-        if (result.status === 'imported' || this.#uploadedBefore.has(item)) {
-          this.imported++;
-        } else if (result.isTrashed) {
-          this.trashed++;
-        } else {
-          this.duplicates++;
-        }
-      }
-      if (this.processed % SAVE_EVERY === 0) {
-        this.#save();
       }
     }
 
@@ -451,6 +418,57 @@ class TakeoutImportManager {
     this.currentAlbum = '';
     this.phase = 'done';
     saveUnfinishedImport(undefined);
+  }
+
+  /** One of the uploads that run side by side. Takes photos until the window is empty or the import is to hold. */
+  async #uploadFromWindow(run: symbol) {
+    while (this.#run === run && this.#window.length > 0 && !this.isPaused && !this.isStopping) {
+      const prepared = this.#window.shift()!;
+      const { item } = prepared;
+      this.currentItem = item;
+      let sent = 0;
+      const setSent = (bytes: number) => {
+        if (this.#run === run) {
+          this.#currentBytes += bytes - sent;
+          sent = bytes;
+        }
+      };
+      const result = await uploadTakeoutItem(item, this.options, setSent, prepared);
+      if (this.#run !== run) {
+        return;
+      }
+
+      setSent(0);
+      this.#queue.splice(this.#queue.indexOf(item), 1);
+      // From one finished photo to the next, not per photo: two at once would each look half as fast.
+      const now = performance.now();
+      this.#rate.add(item.size, now - this.#lastFinishedAt);
+      this.#lastFinishedAt = now;
+      this.bytesPerSecond = this.#rate.bytesPerSecond;
+      this.#remainingBytes -= item.size;
+      this.#record(item, result);
+    }
+  }
+
+  #record(item: TakeoutMediaItem, result: UploadResult) {
+    if (result.status === 'error') {
+      if (result.assetId) {
+        this.#uploadedBefore.add(item);
+      }
+      this.failures.set(item, describeImportError(get(t), result.error));
+    } else {
+      this.#assetIds.set(item, result.assetId);
+      if (result.status === 'imported' || this.#uploadedBefore.has(item)) {
+        this.imported++;
+      } else if (result.isTrashed) {
+        this.trashed++;
+      } else {
+        this.duplicates++;
+      }
+    }
+    if (this.processed % SAVE_EVERY === 0) {
+      this.#save();
+    }
   }
 
   /** Safe to repeat: an album that exists is added to, and photos already in it stay as they are. */

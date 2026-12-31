@@ -255,10 +255,11 @@ test.describe('importing', () => {
   test('pauses, resumes, stops and continues', async ({ api }) => {
     const finish = holdUploads();
     await begin();
-    await finish({ assetId: 'a', status: 'imported' });
-    await vi.waitFor(() => expect(manager.imported).toBe(1));
+    await vi.waitFor(() => expect(upload).toHaveBeenCalledTimes(2));
 
     manager.pause();
+    await finish({ assetId: 'a', status: 'imported' });
+    await vi.waitFor(() => expect(manager.imported).toBe(1));
     await finish({ assetId: 'b', status: 'duplicate' });
     await vi.waitFor(() => expect(manager.duplicates).toBe(1));
     expect(upload).toHaveBeenCalledTimes(2);
@@ -279,12 +280,13 @@ test.describe('importing', () => {
   test('does not carry on into the next session after logging out', async ({ api, data }) => {
     const finish = holdUploads();
     await begin();
-    await vi.waitFor(() => expect(upload).toHaveBeenCalledOnce());
+    await vi.waitFor(() => expect(upload).toHaveBeenCalledTimes(2));
     eventManager.emit('AuthLogout');
     await finish({ assetId: 'a', status: 'imported' });
+    await finish({ assetId: 'b', status: 'imported' });
     await new Promise((resolve) => setTimeout(resolve, 20));
 
-    expect(upload).toHaveBeenCalledOnce();
+    expect(upload).toHaveBeenCalledTimes(2);
     expect(manager.phase).toBe('idle');
     expect(manager.imported).toBe(0);
     expect(api.createAlbum).not.toHaveBeenCalled();
@@ -357,17 +359,36 @@ test.describe('importing', () => {
   test('asks again about photos that waited through a stop', async ({ api }) => {
     const finish = holdUploads();
     await begin();
-    await vi.waitFor(() => expect(upload).toHaveBeenCalledOnce());
+    await vi.waitFor(() => expect(upload).toHaveBeenCalledTimes(2));
     manager.stop();
     await finish({ assetId: 'a', status: 'imported' });
+    await finish({ assetId: 'b', status: 'imported' });
     await reached('stopped');
     expect(api.checkBulkUpload.calls).toHaveLength(1);
 
     manager.continue();
-    await finish({ assetId: 'b', status: 'imported' });
     await finish({ assetId: 'c', status: 'imported' });
     await reached('done');
     expect(api.checkBulkUpload.calls).toHaveLength(2);
     expect(upload).toHaveBeenCalledTimes(3);
+  });
+
+  test('uploads two photos at once, never more, and counts whichever finishes first', async () => {
+    let running = 0;
+    let most = 0;
+    upload.mockImplementation(async (item) => {
+      most = Math.max(most, ++running);
+      // Every other photo is slow, so the second one is through before the first.
+      await new Promise((resolve) => setTimeout(resolve, Number.parseInt(item.name) % 2 ? 1 : 8));
+      running--;
+      return { assetId: `asset-${item.name}`, status: 'imported' };
+    });
+    const files = Array.from({ length: 25 }, (_, index) => photo('Trip', `${index}.jpg`)).flat();
+    await begin(folder('Takeout', files));
+    await reached('done');
+    expect(most).toBe(2);
+    expect(manager.imported).toBe(25);
+    expect(upload).toHaveBeenCalledTimes(25);
+    expect(new Set(upload.mock.calls.map(([item]) => item.name)).size).toBe(25);
   });
 });
