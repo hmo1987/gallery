@@ -17,7 +17,7 @@ import {
 } from '@immich/sdk';
 
 /**
-The Adjust panel's state: exposure, contrast, saturation and invert, saved through `PUT /assets/{id}/adjust`
+The Adjust panel's state: its sliders and the invert switch, saved through `PUT /assets/{id}/adjust`
 (stored beside asset_edit, not in it, so stock Immich clients never see an action they cannot decode).
 */
 export class ImageAdjustManager {
@@ -28,6 +28,9 @@ export class ImageAdjustManager {
   contrast = $state(0);
   saturation = $state(0);
   invert = $state(false);
+  warmth = $state(0);
+  highlights = $state(0);
+  shadows = $state(0);
 
   /** The adjustment the server holds, so an unchanged panel saves nothing. */
   #saved = $state<ImageAdjust>({ ...NEUTRAL_IMAGE_ADJUST });
@@ -37,6 +40,9 @@ export class ImageAdjustManager {
     contrast: this.contrast,
     saturation: this.saturation,
     invert: this.invert,
+    warmth: this.warmth,
+    highlights: this.highlights,
+    shadows: this.shadows,
   });
 
   hasChanges = $derived(!isSameImageAdjust(this.current, this.#saved));
@@ -79,11 +85,14 @@ export class ImageAdjustManager {
     this.#saved = { ...NEUTRAL_IMAGE_ADJUST };
   }
 
-  #set({ exposure, contrast, saturation, invert }: ImageAdjust) {
+  #set({ exposure, contrast, saturation, invert, warmth, highlights, shadows }: ImageAdjust) {
     this.exposure = exposure;
     this.contrast = contrast;
     this.saturation = saturation;
     this.invert = invert;
+    this.warmth = warmth;
+    this.highlights = highlights;
+    this.shadows = shadows;
   }
 }
 

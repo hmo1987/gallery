@@ -1,5 +1,6 @@
 import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { AssetType, JobName } from 'src/enum.js';
+import { NEUTRAL_IMAGE_ADJUST } from 'src/gallery/dtos/image-adjust.dto.js';
 import { GalleryAssetService } from 'src/gallery/services/gallery-asset.service.js';
 import { Resource } from 'src/resource-paths.js';
 import { AuthFactory } from 'test/factories/auth.factory.js';
@@ -396,7 +397,15 @@ describe(GalleryAssetService.name, () => {
 
   describe('image adjust', () => {
     let assetId: string;
-    const adjust = { exposure: 20, contrast: -10, saturation: 0, invert: true };
+    const adjust = {
+      exposure: 20,
+      contrast: -10,
+      saturation: 0,
+      invert: true,
+      warmth: 30,
+      highlights: -40,
+      shadows: 50,
+    };
 
     beforeEach(() => {
       assetId = newUuid();
@@ -418,6 +427,9 @@ describe(GalleryAssetService.name, () => {
           contrast: 0,
           saturation: 0,
           invert: false,
+          warmth: 0,
+          highlights: 0,
+          shadows: 0,
         });
       });
 
@@ -443,12 +455,24 @@ describe(GalleryAssetService.name, () => {
         });
       });
 
+      it('keeps warmth, highlights and shadows when an older app does not send them', async () => {
+        mocks.asset.getForEdit.mockResolvedValue(image());
+        mocks.imageAdjust.get.mockResolvedValue(adjust);
+        const older = { exposure: 0, contrast: 0, saturation: 0, invert: false };
+        const expected = { ...older, warmth: 30, highlights: -40, shadows: 50 };
+
+        await expect(sut.setAdjust(authStub.admin, assetId, older)).resolves.toEqual(expected);
+
+        expect(mocks.imageAdjust.upsert).toHaveBeenCalledWith(assetId, expected);
+        expect(mocks.imageAdjust.delete).not.toHaveBeenCalled();
+      });
+
       it('removes the adjustment when every value is neutral, like DELETE', async () => {
         mocks.imageAdjust.delete.mockResolvedValue(true);
 
-        await expect(
-          sut.setAdjust(authStub.admin, assetId, { exposure: 0, contrast: 0, saturation: 0, invert: false }),
-        ).resolves.toEqual({ exposure: 0, contrast: 0, saturation: 0, invert: false });
+        await expect(sut.setAdjust(authStub.admin, assetId, { ...NEUTRAL_IMAGE_ADJUST })).resolves.toEqual(
+          NEUTRAL_IMAGE_ADJUST,
+        );
 
         expect(mocks.imageAdjust.upsert).not.toHaveBeenCalled();
         expect(mocks.imageAdjust.delete).toHaveBeenCalledWith(assetId);

@@ -52,9 +52,57 @@ fn matches_the_browser_preview_for_a_combined_edit() {
         invert: true,
         exposure: 20.0,
         contrast: 30.0,
+        ..Adjust::default()
     };
     assert_eq!(adjusted(&[199, 80, 40], adjust), [124, 217, 248]);
     assert_eq!(adjusted(&[128, 128, 128], adjust), [160, 160, 160]);
+}
+
+#[test]
+fn warms_red_and_cools_blue() {
+    let warmth = |warmth| Adjust {
+        warmth,
+        ..Adjust::default()
+    };
+    assert_eq!(adjusted(&[100, 100, 100], warmth(100.0)), [120, 100, 80]);
+    assert_eq!(adjusted(&[100, 100, 100], warmth(-100.0)), [80, 100, 120]);
+}
+
+#[test]
+fn highlights_and_shadows_keep_black_white_and_the_order_of_tones() {
+    let grey: Vec<u8> = (0..=255u8).flat_map(|code| [code; 3]).collect();
+    for highlights in [-100.0, -50.0, 0.0, 50.0, 100.0] {
+        for shadows in [-100.0, -50.0, 0.0, 50.0, 100.0] {
+            let mut pixels = grey.clone();
+            let adjust = Adjust {
+                highlights,
+                shadows,
+                ..Adjust::default()
+            };
+            adjust.apply(&mut pixels, 3);
+            assert_eq!((pixels[0], pixels[765]), (0, 255));
+            assert!(
+                pixels.is_sorted(),
+                "highlights {highlights}, shadows {shadows}"
+            );
+        }
+    }
+}
+
+#[test]
+fn highlights_act_on_bright_tones_and_shadows_on_dark_ones() {
+    let highlights = Adjust {
+        highlights: -100.0,
+        ..Adjust::default()
+    };
+    let shadows = Adjust {
+        shadows: 100.0,
+        ..Adjust::default()
+    };
+    assert_eq!(adjusted(&[40, 40, 40], highlights), [35, 35, 35]);
+    assert_eq!(adjusted(&[200, 200, 200], highlights), [166, 166, 166]);
+    assert_eq!(adjusted(&[40, 40, 40], shadows), [68, 68, 68]);
+    assert_eq!(adjusted(&[200, 200, 200], shadows), [209, 209, 209]);
 }
 
 #[test]

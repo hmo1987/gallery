@@ -11,10 +11,10 @@ use crate::io::{Encode, Source};
 use crate::vips::{self, Result};
 
 /// The Adjust panel's colour adjustment, applied to the encoded pixels of an already edited and resized image exactly
-/// as the web editor previews it: the CSS filter list `saturate() invert() brightness() contrast()` built by
-/// `imageAdjustFilter` in web/src/lib/gallery/edit/image-adjust.ts (keep the two in step), with the CSS Filter Effects
-/// definitions (https://www.w3.org/TR/filter-effects-1/#ShorthandEquivalents). Invert runs before exposure and
-/// contrast so that, on a scanned film negative, they act on the positive the user sees.
+/// as the web editor previews it: `saturate() invert()`, warmth, `brightness() contrast()`, then the highlights and
+/// shadows curve, built by `imageAdjustFilter` in web/src/lib/gallery/edit/image-adjust.ts (keep the two in step), with
+/// the CSS Filter Effects definitions (https://www.w3.org/TR/filter-effects-1/#ShorthandEquivalents). Invert runs
+/// before the others so that, on a scanned film negative, they act on the positive the user sees.
 ///
 /// Each function clamps its output before the next one runs, as browsers do, so the steps cannot be folded into one
 /// linear map. They are defined on encoded values and straight alpha, so this runs on the SDR output, never in linear
@@ -26,21 +26,42 @@ pub struct Adjust {
     pub contrast: f64,
     pub saturation: f64,
     pub invert: bool,
+    pub warmth: f64,
+    pub highlights: f64,
+    pub shadows: f64,
 }
 
+/// How much full warmth multiplies red by, and takes from blue.
+const WARMTH: f64 = 0.2;
+
 impl Adjust {
-    fn tone(&self, value: f64) -> u8 {
+    fn tone(&self, value: f64, band: usize) -> u8 {
         let brightness = 1.0 + self.exposure / 100.0;
         let contrast = 1.0 + self.contrast / 100.0;
         let mut value = if self.invert { 1.0 - value } else { value };
+        value = (value * self.gain(band)).clamp(0.0, 1.0);
         value = (value * brightness).clamp(0.0, 1.0);
         value = ((value - 0.5) * contrast + 0.5).clamp(0.0, 1.0);
+        // Black and white stay where they are, and no combination of the two puts tones out of order.
+        let (highlights, shadows) = (self.highlights / 100.0, self.shadows / 100.0);
+        value +=
+            shadows * value * (1.0 - value).powi(2) + highlights * value.powi(2) * (1.0 - value);
         (value * 255.0).round() as u8
+    }
+
+    fn gain(&self, band: usize) -> f64 {
+        match band {
+            0 => 1.0 + WARMTH * self.warmth / 100.0,
+            2 => 1.0 - WARMTH * self.warmth / 100.0,
+            _ => 1.0,
+        }
     }
 
     /// Pixels of three or four bands; alpha is left as it is.
     pub fn apply(&self, pixels: &mut [u8], bands: usize) {
-        let table: [u8; 256] = std::array::from_fn(|code| self.tone(code as f64 / 255.0));
+        let tables: [[u8; 256]; 3] = std::array::from_fn(|band| {
+            std::array::from_fn(|code| self.tone(code as f64 / 255.0, band))
+        });
         let s = 1.0 + self.saturation / 100.0;
         // https://www.w3.org/TR/filter-effects-1/#saturateEquivalent
         let matrix = [
@@ -50,19 +71,19 @@ impl Adjust {
         ];
         for pixel in pixels.chunks_exact_mut(bands) {
             if self.saturation == 0.0 {
-                for value in &mut pixel[..3] {
+                for (value, table) in pixel.iter_mut().zip(&tables) {
                     *value = table[usize::from(*value)];
                 }
                 continue;
             }
             let rgb = [pixel[0], pixel[1], pixel[2]].map(|value| f64::from(value) / 255.0);
-            for (value, row) in pixel.iter_mut().zip(&matrix) {
+            for (band, (value, row)) in pixel.iter_mut().zip(&matrix).enumerate() {
                 let saturated: f64 = row
                     .iter()
                     .zip(&rgb)
                     .map(|(weight, code)| weight * code)
                     .sum();
-                *value = self.tone(saturated.clamp(0.0, 1.0));
+                *value = self.tone(saturated.clamp(0.0, 1.0), band);
             }
         }
     }

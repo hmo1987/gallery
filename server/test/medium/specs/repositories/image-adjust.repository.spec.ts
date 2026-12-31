@@ -9,7 +9,7 @@ import { getKyselyDB } from 'test/utils.js';
 
 let defaultDatabase: Kysely<DB>;
 
-const adjust = { exposure: 20, contrast: -10, saturation: 0, invert: true };
+const adjust = { exposure: 20, contrast: -10, saturation: 0, invert: true, warmth: 30, highlights: -40, shadows: 50 };
 
 const setup = async () => {
   const { ctx } = newMediumService(BaseService, { database: defaultDatabase, real: [], mock: [LoggingRepository] });
@@ -53,9 +53,25 @@ describe(ImageAdjustRepository.name, () => {
     const { asset, sut } = await setup();
     await sut.upsert(asset.id, adjust);
 
-    await sut.upsert(asset.id, { exposure: 0, contrast: 0, saturation: -100, invert: false });
+    await sut.upsert(asset.id, {
+      exposure: 0,
+      contrast: 0,
+      saturation: -100,
+      invert: false,
+      warmth: 0,
+      highlights: 0,
+      shadows: 0,
+    });
 
-    await expect(sut.get(asset.id)).resolves.toEqual({ exposure: 0, contrast: 0, saturation: -100, invert: false });
+    await expect(sut.get(asset.id)).resolves.toEqual({
+      exposure: 0,
+      contrast: 0,
+      saturation: -100,
+      invert: false,
+      warmth: 0,
+      highlights: 0,
+      shadows: 0,
+    });
   });
 
   it('clears isEdited when the adjustment was the only edit', async () => {

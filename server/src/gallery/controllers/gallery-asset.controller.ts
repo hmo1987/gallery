@@ -188,7 +188,8 @@ export class GalleryAssetController {
   @Authenticated({ permission: Permission.AssetEditGet })
   @Endpoint({
     summary: 'Retrieve the colour adjustment of an image',
-    description: 'Returns the exposure, contrast, saturation and invert applied to the image; all zero when none is.',
+    description:
+      'Returns the exposure, contrast, saturation, invert, warmth, highlights and shadows applied to the image; all zero when none is.',
     history: new HistoryBuilder().added('v1').beta('v1'),
   })
   getAssetAdjust(@Auth() auth: AuthDto, @Param() { id }: UUIDParamDto): Promise<AssetImageAdjustResponseDto> {
@@ -200,7 +201,7 @@ export class GalleryAssetController {
   @Endpoint({
     summary: 'Adjust the colours of an image',
     description:
-      'Sets the exposure, contrast, saturation and invert applied after any crop, rotate or mirror, replacing an earlier adjustment. All-neutral values remove it. The original file is not changed.',
+      'Sets the exposure, contrast, saturation, invert, warmth, highlights and shadows applied after any crop, rotate or mirror, replacing an earlier adjustment. All-neutral values remove it. Warmth, highlights and shadows keep their value when left out. The original file is not changed.',
     history: new HistoryBuilder().added('v1').beta('v1'),
   })
   updateAssetAdjust(

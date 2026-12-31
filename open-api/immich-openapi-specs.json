@@ -6497,7 +6497,7 @@
         "x-immich-state": "Beta"
       },
       "get": {
-        "description": "Returns the exposure, contrast, saturation and invert applied to the image; all zero when none is.",
+        "description": "Returns the exposure, contrast, saturation, invert, warmth, highlights and shadows applied to the image; all zero when none is.",
         "operationId": "getAssetAdjust",
         "parameters": [
           {
@@ -6552,7 +6552,7 @@
         "x-immich-state": "Beta"
       },
       "put": {
-        "description": "Sets the exposure, contrast, saturation and invert applied after any crop, rotate or mirror, replacing an earlier adjustment. All-neutral values remove it. The original file is not changed.",
+        "description": "Sets the exposure, contrast, saturation, invert, warmth, highlights and shadows applied after any crop, rotate or mirror, replacing an earlier adjustment. All-neutral values remove it. Warmth, highlights and shadows keep their value when left out. The original file is not changed.",
         "operationId": "updateAssetAdjust",
         "parameters": [
           {
@@ -35449,6 +35449,13 @@
             "minimum": -100,
             "type": "number"
           },
+          "highlights": {
+            "description": "Highlights, -100 to 100 (0 = unchanged). Left out, it keeps its value",
+            "format": "double",
+            "maximum": 100,
+            "minimum": -100,
+            "type": "number"
+          },
           "invert": {
             "default": false,
             "description": "Invert the colours, for scanned film negatives",
@@ -35457,6 +35464,20 @@
           "saturation": {
             "default": 0,
             "description": "Saturation, -100 to 100 (CSS saturate, 0 = unchanged)",
+            "format": "double",
+            "maximum": 100,
+            "minimum": -100,
+            "type": "number"
+          },
+          "shadows": {
+            "description": "Shadows, -100 to 100 (0 = unchanged). Left out, it keeps its value",
+            "format": "double",
+            "maximum": 100,
+            "minimum": -100,
+            "type": "number"
+          },
+          "warmth": {
+            "description": "Warmth, -100 to 100 (0 = unchanged). Left out, it keeps its value",
             "format": "double",
             "maximum": 100,
             "minimum": -100,
@@ -35481,6 +35502,13 @@
             "minimum": -100,
             "type": "number"
           },
+          "highlights": {
+            "description": "Highlights, -100 to 100 (0 = unchanged)",
+            "format": "double",
+            "maximum": 100,
+            "minimum": -100,
+            "type": "number"
+          },
           "invert": {
             "description": "Invert the colours, for scanned film negatives",
             "type": "boolean"
@@ -35491,13 +35519,30 @@
             "maximum": 100,
             "minimum": -100,
             "type": "number"
+          },
+          "shadows": {
+            "description": "Shadows, -100 to 100 (0 = unchanged)",
+            "format": "double",
+            "maximum": 100,
+            "minimum": -100,
+            "type": "number"
+          },
+          "warmth": {
+            "description": "Warmth, -100 to 100 (0 = unchanged)",
+            "format": "double",
+            "maximum": 100,
+            "minimum": -100,
+            "type": "number"
           }
         },
         "required": [
           "contrast",
           "exposure",
+          "highlights",
           "invert",
-          "saturation"
+          "saturation",
+          "shadows",
+          "warmth"
         ],
         "type": "object"
       },

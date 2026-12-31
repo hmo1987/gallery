@@ -5,7 +5,10 @@ select
   "exposure",
   "contrast",
   "saturation",
-  "invert"
+  "invert",
+  "warmth",
+  "highlights",
+  "shadows"
 from
   "asset_image_adjust"
 where
@@ -19,16 +22,22 @@ insert into
     "exposure",
     "contrast",
     "saturation",
-    "invert"
+    "invert",
+    "warmth",
+    "highlights",
+    "shadows"
   )
 values
-  ($1, $2, $3, $4, $5)
+  ($1, $2, $3, $4, $5, $6, $7, $8)
 on conflict ("assetId") do update
 set
-  "exposure" = $6,
-  "contrast" = $7,
-  "saturation" = $8,
-  "invert" = $9
+  "exposure" = $9,
+  "contrast" = $10,
+  "saturation" = $11,
+  "invert" = $12,
+  "warmth" = $13,
+  "highlights" = $14,
+  "shadows" = $15
 rollback
 
 -- ImageAdjustRepository.markEdited

@@ -1,5 +1,11 @@
 import { ImageAdjustManager, withImageAdjust } from '#lib/gallery/edit/image-adjust-manager.svelte.ts';
-import { imageAdjustFilter } from '#lib/gallery/edit/image-adjust.ts';
+import {
+  NEUTRAL_IMAGE_ADJUST,
+  TONES_FILTER_ID,
+  imageAdjustFilter,
+  toneTable,
+  type ImageAdjust,
+} from '#lib/gallery/edit/image-adjust.ts';
 import type { EditToolManager } from '#lib/managers/edit/edit-manager.svelte.ts';
 import { waitForWebsocketEvent } from '#lib/stores/websocket.ts';
 import { factory } from '#test/unit/factories.ts';
@@ -23,7 +29,15 @@ vi.mock('#lib/stores/websocket.js', async (importOriginal) => ({
 
 const waitForEditReady = vi.mocked(waitForWebsocketEvent);
 
-const stored = { exposure: 15, contrast: -5, saturation: 40, invert: true };
+const stored = {
+  exposure: 15,
+  contrast: -5,
+  saturation: 40,
+  invert: true,
+  warmth: 25,
+  highlights: -30,
+  shadows: 35,
+};
 
 const transformTool = (overrides: Partial<EditToolManager> = {}): EditToolManager => ({
   onActivate: vi.fn(),
@@ -37,13 +51,48 @@ const transformTool = (overrides: Partial<EditToolManager> = {}): EditToolManage
 
 describe('imageAdjustFilter', () => {
   it('is empty for a neutral adjustment', () => {
-    expect(imageAdjustFilter({ exposure: 0, contrast: 0, saturation: 0, invert: false })).toBe('');
+    expect(imageAdjustFilter(NEUTRAL_IMAGE_ADJUST)).toBe('');
   });
 
   it('orders the functions as the server renders them: saturate, invert, brightness, contrast', () => {
-    expect(imageAdjustFilter({ exposure: 20, contrast: 30, saturation: -50, invert: true })).toBe(
-      'saturate(0.5) invert(1) brightness(1.2) contrast(1.3)',
-    );
+    expect(
+      imageAdjustFilter({ ...NEUTRAL_IMAGE_ADJUST, exposure: 20, contrast: 30, saturation: -50, invert: true }),
+    ).toBe('saturate(0.5) invert(1) brightness(1.2) contrast(1.3)');
+  });
+
+  it.each(['warmth', 'highlights', 'shadows'] as const)(
+    'puts all but the saturation in one SVG filter for %s',
+    (key) => {
+      const adjust = { ...NEUTRAL_IMAGE_ADJUST, exposure: 20, saturation: -50, invert: true, [key]: 10 };
+      expect(imageAdjustFilter(adjust)).toBe(`saturate(0.5) url(#${TONES_FILTER_ID})`);
+    },
+  );
+});
+
+describe('toneTable', () => {
+  const tones = (adjust: Partial<ImageAdjust>, channel: 'red' | 'green' | 'blue' = 'green') =>
+    toneTable({ ...NEUTRAL_IMAGE_ADJUST, ...adjust }, channel)
+      .split(' ')
+      .map((value) => Math.round(Number(value) * 255));
+
+  // The same numbers as the server's tests in native/crates/native_core/tests/gallery.rs.
+  it('matches what the server renders', () => {
+    expect((['red', 'green', 'blue'] as const).map((channel) => tones({ warmth: 100 }, channel)[100])).toEqual([
+      120, 100, 80,
+    ]);
+    expect([40, 200].map((code) => tones({ highlights: -100 })[code])).toEqual([35, 166]);
+    expect([40, 200].map((code) => tones({ shadows: 100 })[code])).toEqual([68, 209]);
+    expect(tones({ invert: true, exposure: 20, contrast: 30 })[128]).toBe(160);
+  });
+
+  it('keeps black, white and the order of tones', () => {
+    for (const highlights of [-100, 0, 100]) {
+      for (const shadows of [-100, 0, 100]) {
+        const curve = tones({ highlights, shadows });
+        expect([curve[0], curve[255]]).toEqual([0, 255]);
+        expect(curve).toEqual(curve.toSorted((a, b) => a - b));
+      }
+    }
   });
 });
 
@@ -82,7 +131,7 @@ describe(ImageAdjustManager.name, () => {
 
     await manager.load('asset-1');
 
-    expect(manager.current).toEqual({ exposure: 0, contrast: 0, saturation: 0, invert: false });
+    expect(manager.current).toEqual({ ...NEUTRAL_IMAGE_ADJUST });
   });
 
   it('saves nothing when nothing changed', async () => {
@@ -98,7 +147,7 @@ describe(ImageAdjustManager.name, () => {
 
     expect(updateAssetAdjust).toHaveBeenCalledWith({
       id: 'asset-1',
-      assetImageAdjustDto: { exposure: 0, contrast: 0, saturation: 0, invert: true },
+      assetImageAdjustDto: { ...NEUTRAL_IMAGE_ADJUST, invert: true },
     });
     expect(manager.hasChanges).toBe(false);
   });
@@ -138,7 +187,7 @@ describe('withImageAdjust', () => {
   beforeEach(() => {
     vi.resetAllMocks();
     adjust = new ImageAdjustManager();
-    vi.mocked(getAssetAdjust).mockResolvedValue({ exposure: 0, contrast: 0, saturation: 0, invert: false });
+    vi.mocked(getAssetAdjust).mockResolvedValue({ ...NEUTRAL_IMAGE_ADJUST });
     waitForEditReady.mockResolvedValue(undefined as never);
   });
 

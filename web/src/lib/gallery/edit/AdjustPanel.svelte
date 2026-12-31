@@ -1,16 +1,22 @@
 <script lang="ts">
+  import AdjustFilter from '#lib/gallery/edit/AdjustFilter.svelte';
   import { imageAdjustManager } from '#lib/gallery/edit/image-adjust-manager.svelte.ts';
   import { Button, Field, HStack, Switch } from '@immich/ui';
   import { t } from 'svelte-i18n';
 
-  type Slider = 'exposure' | 'contrast' | 'saturation';
+  type Slider = 'exposure' | 'contrast' | 'highlights' | 'shadows' | 'saturation' | 'warmth';
 
   const sliders: { key: Slider; label: string }[] = $derived([
     { key: 'exposure', label: $t('editor_adjust_exposure') },
     { key: 'contrast', label: $t('editor_adjust_contrast') },
+    { key: 'highlights', label: $t('editor_adjust_highlights') },
+    { key: 'shadows', label: $t('editor_adjust_shadows') },
     { key: 'saturation', label: $t('editor_adjust_saturation') },
+    { key: 'warmth', label: $t('editor_adjust_warmth') },
   ]);
 </script>
+
+<AdjustFilter />
 
 <!-- Edit (these sliders) or Crop (Immich's aspect-ratio grid, which TransformTool hides while Edit shows). -->
 <HStack class="mt-6">

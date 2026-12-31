@@ -24,7 +24,7 @@ describe('MediaService (image adjust)', () => {
     mocks.media.getImageMetadata.mockResolvedValue({ width: 100, height: 100 });
   });
 
-  const adjust = { exposure: 20, contrast: 0, saturation: 0, invert: true };
+  const adjust = { exposure: 20, contrast: 0, saturation: 0, invert: true, warmth: 30, highlights: -40, shadows: 50 };
 
   it('should generate the edited files for an image whose only edit is the adjustment', async () => {
     const asset = AssetFactory.from().exif().build();

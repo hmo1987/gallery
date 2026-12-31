@@ -14,13 +14,18 @@ export class ImageAdjustRepository {
   get(assetId: string): Promise<ImageAdjust | undefined> {
     return this.db
       .selectFrom('asset_image_adjust')
-      .select(['exposure', 'contrast', 'saturation', 'invert'])
+      .select(['exposure', 'contrast', 'saturation', 'invert', 'warmth', 'highlights', 'shadows'])
       .where('assetId', '=', asUuid(assetId))
       .executeTakeFirst();
   }
 
   /** Stores the adjustment and marks the asset edited: its adjusted thumbnails are the edited ones. */
-  @GenerateSql({ params: [DummyValue.UUID, { exposure: 10, contrast: 0, saturation: 0, invert: false }] })
+  @GenerateSql({
+    params: [
+      DummyValue.UUID,
+      { exposure: 10, contrast: 0, saturation: 0, invert: false, warmth: 0, highlights: 0, shadows: 0 },
+    ],
+  })
   async upsert(assetId: string, adjust: ImageAdjust): Promise<void> {
     await this.db.transaction().execute(async (tx) => {
       await tx

@@ -2081,20 +2081,32 @@ export type AssetImageAdjustResponseDto = {
     contrast: number;
     /** Exposure, -100 to 100 (CSS brightness, 0 = unchanged) */
     exposure: number;
+    /** Highlights, -100 to 100 (0 = unchanged) */
+    highlights: number;
     /** Invert the colours, for scanned film negatives */
     invert: boolean;
     /** Saturation, -100 to 100 (CSS saturate, 0 = unchanged) */
     saturation: number;
+    /** Shadows, -100 to 100 (0 = unchanged) */
+    shadows: number;
+    /** Warmth, -100 to 100 (0 = unchanged) */
+    warmth: number;
 };
 export type AssetImageAdjustDto = {
     /** Contrast, -100 to 100 (CSS contrast, 0 = unchanged) */
     contrast?: number;
     /** Exposure, -100 to 100 (CSS brightness, 0 = unchanged) */
     exposure?: number;
+    /** Highlights, -100 to 100 (0 = unchanged). Left out, it keeps its value */
+    highlights?: number;
     /** Invert the colours, for scanned film negatives */
     invert?: boolean;
     /** Saturation, -100 to 100 (CSS saturate, 0 = unchanged) */
     saturation?: number;
+    /** Shadows, -100 to 100 (0 = unchanged). Left out, it keeps its value */
+    shadows?: number;
+    /** Warmth, -100 to 100 (0 = unchanged). Left out, it keeps its value */
+    warmth?: number;
 };
 export type CropParameters = {
     /** Height of the crop */

@@ -20,4 +20,13 @@ export class AssetImageAdjustTable {
 
   @Column({ type: 'boolean', default: false })
   invert!: boolean;
+
+  @Column({ type: 'double precision', default: 0 })
+  warmth!: number;
+
+  @Column({ type: 'double precision', default: 0 })
+  highlights!: number;
+
+  @Column({ type: 'double precision', default: 0 })
+  shadows!: number;
 }
